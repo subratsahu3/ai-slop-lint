@@ -1,0 +1,22 @@
+[build-system]
+requires = ["setuptools>=61.0"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "ai-slop-lint"
+version = "0.1.0"
+description = "AST static analyzer for LLM-generated code smells, swallowing try/excepts, and slopsquatting imports"
+readme = "README.md"
+authors = [{ name = "Subrat Sahu", email = "subratsahu195@gmail.com" }]
+license = { text = "MIT" }
+requires-python = ">=3.9"
+
+[project.scripts]
+ai-slop-lint = "ai_slop_lint.cli:main"
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["src"]

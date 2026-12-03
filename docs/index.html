@@ -1,0 +1,157 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>AI Slop Lint — LLM Code Smell &amp; Slopsquatting Analyzer</title>
+  <style>
+    :root { --bg:#070b14; --panel:#101829; --panel-2:#162138; --border:#253452; --text:#e6edf7; --muted:#8ea2c2; --accent:#ff9f43; --cyan:#38bdf8; --green:#2ec4b6; --red:#ff4d6d; }
+    * { box-sizing:border-box; }
+    body { margin:0; font-family:ui-sans-serif,system-ui,-apple-system,Segoe UI,Roboto,sans-serif; background:radial-gradient(circle at top right,#2c1a16,var(--bg) 55%); color:var(--text); min-height:100vh; }
+    .wrap { max-width:1320px; margin:0 auto; padding:20px 24px 48px; }
+    nav { display:flex; justify-content:space-between; align-items:center; border-bottom:1px solid var(--border); padding-bottom:14px; margin-bottom:20px; flex-wrap:wrap; gap:10px; }
+    .brand { font-weight:800; font-size:1.15rem; display:flex; align-items:center; gap:10px; }
+    .dot { width:10px; height:10px; border-radius:50%; background:var(--accent); box-shadow:0 0 12px var(--accent); }
+    .nav-links { display:flex; gap:10px; flex-wrap:wrap; }
+    .nav-link,.btn-ghost { color:var(--text); text-decoration:none; font-size:.84rem; font-weight:600; padding:7px 12px; border-radius:8px; border:1px solid var(--border); background:var(--panel); cursor:pointer; }
+    .btn { background:linear-gradient(135deg,#ff9f43,#ff4d6d); color:#0b0e17; font-weight:700; border:none; border-radius:8px; padding:8px 14px; font-size:.85rem; cursor:pointer; }
+    h1 { margin:0 0 6px; font-size:1.85rem; }
+    .sub { color:var(--muted); font-size:.92rem; }
+    .grid-2 { display:grid; grid-template-columns:1.1fr 1fr; gap:16px; margin-top:18px; }
+    @media (max-width:960px) { .grid-2 { grid-template-columns:1fr; } }
+    .card { background:var(--panel); border:1px solid var(--border); border-radius:12px; padding:16px; box-shadow:0 10px 28px rgba(0,0,0,.28); }
+    textarea { width:100%; background:var(--panel-2); color:var(--text); border:1px solid var(--border); border-radius:8px; padding:10px; font-family:ui-monospace,Consolas,monospace; font-size:.83rem; }
+    .kpis { display:grid; grid-template-columns:repeat(auto-fit,minmax(160px,1fr)); gap:12px; margin:16px 0; }
+    .kpi-lbl { font-size:.74rem; text-transform:uppercase; color:var(--muted); }
+    .kpi-val { font-size:1.7rem; font-weight:800; margin-top:4px; }
+    .badge { display:inline-block; padding:2px 8px; border-radius:999px; font-size:.72rem; font-weight:700; }
+    .sev-ERROR { background:rgba(255,77,109,.16); color:var(--red); border:1px solid rgba(255,77,109,.45); }
+    .sev-WARNING { background:rgba(255,159,67,.16); color:var(--accent); border:1px solid rgba(255,159,67,.45); }
+    .sev-INFO { background:rgba(56,189,248,.16); color:var(--cyan); border:1px solid rgba(56,189,248,.45); }
+    table { width:100%; border-collapse:collapse; font-size:.84rem; }
+    th,td { text-align:left; padding:8px 9px; border-bottom:1px solid var(--border); vertical-align:top; }
+    th { color:var(--muted); font-size:.74rem; text-transform:uppercase; }
+    .mono { font-family:ui-monospace,Consolas,monospace; font-size:.81rem; }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <nav>
+      <div class="brand"><span class="dot"></span><span>AI SLOP LINT</span></div>
+      <div class="nav-links">
+        <button class="btn-ghost" id="btn-slop" type="button">Load Sloppy LLM PR</button>
+        <button class="btn-ghost" id="btn-clean" type="button">Load Clean Code</button>
+        <a class="nav-link" href="https://github.com/subratsahu3/ai-slop-lint" target="_blank" rel="noopener">GitHub Repo</a>
+        <a class="nav-link" href="https://subratsahu3.github.io/" target="_blank" rel="noopener">Author Portal</a>
+      </div>
+    </nav>
+
+    <h1>LLM-Generated Code Smell &amp; Slopsquatting Analyzer</h1>
+    <div class="sub">Detects typosquatted/hallucinated package imports, silent <span class="mono">except: pass</span> blocks, placeholder stubs, and redundant restating comments.</div>
+
+    <div class="grid-2">
+      <div class="card">
+        <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;">
+          <strong>Source Code</strong>
+          <button class="btn" id="btn-lint" type="button">Lint Code</button>
+        </div>
+        <textarea id="code-in" rows="15"></textarea>
+      </div>
+      <div>
+        <div class="kpis" id="kpi-row"></div>
+        <div class="card">
+          <table>
+            <thead><tr><th>Rule</th><th>Sev</th><th>Line</th><th>Finding</th></tr></thead>
+            <tbody id="find-body"></tbody>
+          </table>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    const POPULAR = ['requests', 'urllib3', 'httpx', 'aiohttp', 'numpy', 'pandas', 'scipy', 'fastapi', 'flask', 'django', 'pydantic', 'sqlalchemy', 'pytest', 'boto3', 'click', 'rich', 'typer', 'yaml', 'cryptography', 'bs4', 'openai', 'anthropic'];
+    const KNOWN = new Set(['os', 'sys', 'json', 'math', 're', 'time', 'pathlib', 'typing', 'dataclasses', 'collections', 'itertools', 'hashlib', 'hmac', 'secrets', 'sqlite3', 'subprocess', 'argparse', ...POPULAR]);
+
+    function lev(a, b) {
+      if (a.length < b.length) [a, b] = [b, a];
+      if (!b.length) return a.length;
+      let prev = Array.from({ length: b.length + 1 }, (_, i) => i);
+      for (let i = 1; i <= a.length; i++) {
+        const curr = [i];
+        for (let j = 1; j <= b.length; j++) curr.push(Math.min(curr[j - 1] + 1, prev[j] + 1, prev[j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1)));
+        prev = curr;
+      }
+      return prev[b.length];
+    }
+
+    function runLint() {
+      const lines = document.getElementById('code-in').value.split(/\r?\n/);
+      const findings = [];
+      const fnBodies = new Map();
+
+      lines.forEach((line, idx) => {
+        const ln = idx + 1;
+        const imp = line.match(/^\s*(?:import\s+([A-Za-z0-9_]+)|from\s+([A-Za-z0-9_]+)\s+import)/);
+        if (imp) {
+          const mod = (imp[1] || imp[2] || '').toLowerCase();
+          if (!KNOWN.has(mod)) {
+            for (const p of POPULAR) {
+              const d = lev(mod, p);
+              if (d >= 1 && d <= 2) {
+                findings.push({ rule: 'SLOP001', sev: 'ERROR', line: ln, msg: `Potential slopsquatting import '${mod}' (edit distance ${d} from '${p}').` });
+                break;
+              }
+            }
+          }
+        }
+        if (/^\s*#\s*(?:TODO|FIXME|PLACEHOLDER|IMPLEMENT ME)\b/i.test(line)) {
+          findings.push({ rule: 'SLOP004', sev: 'WARNING', line: ln, msg: 'Unfinished LLM placeholder comment.' });
+        } else if (/^\s*#\s*(?:increment|decrement|initialize|create|return|loop|iterate|check|set|get|import|define)\b/i.test(line)) {
+          findings.push({ rule: 'SLOP003', sev: 'INFO', line: ln, msg: `Redundant comment restating next line: '${line.trim().slice(0, 50)}'` });
+        }
+        if (/^\s*except(?:\s+[^:]+)?\s*:\s*$/.test(line) && ln < lines.length && /^\s*(pass|\.\.\.|return\s+None)\s*$/.test(lines[ln])) {
+          findings.push({ rule: 'SLOP002', sev: 'ERROR', line: ln, msg: 'Silent error-swallowing except block (pass / ... / return None).' });
+        }
+        const fnM = line.match(/^\s*def\s+([A-Za-z_][A-Za-z0-9_]*)\s*\(([^)]*)\)/);
+        if (fnM) {
+          const bodySlice = lines.slice(ln, ln + 3).map(s => s.trim()).join('|');
+          if (/^pass$/.test(lines[ln]?.trim() || '')) {
+            findings.push({ rule: 'SLOP005', sev: 'WARNING', line: ln, msg: `Empty stub function '${fnM[1]}'.` });
+          } else if (bodySlice.length > 8) {
+            if (fnBodies.has(bodySlice)) {
+              findings.push({ rule: 'SLOP006', sev: 'WARNING', line: ln, msg: `Duplicate helper logic matching '${fnBodies.get(bodySlice)}'.` });
+            } else fnBodies.set(bodySlice, fnM[1]);
+          }
+        }
+      });
+
+      const weights = { ERROR: 22, WARNING: 10, INFO: 4 };
+      const score = Math.min(100, findings.reduce((s, f) => s + weights[f.sev], 0));
+      document.getElementById('kpi-row').innerHTML = [
+        ['Slop Score', `${score}/100`, score >= 50 ? 'var(--red)' : (score > 0 ? 'var(--accent)' : 'var(--green)')],
+        ['Errors', findings.filter(f => f.sev === 'ERROR').length, 'var(--red)'],
+        ['Warnings', findings.filter(f => f.sev === 'WARNING').length, 'var(--accent)'],
+        ['Info', findings.filter(f => f.sev === 'INFO').length, 'var(--cyan)']
+      ].map(([l, v, c]) => `<div class="card" style="margin-top:0;"><div class="kpi-lbl">${l}</div><div class="kpi-val" style="color:${c}">${v}</div></div>`).join('');
+
+      document.getElementById('find-body').innerHTML = findings.length
+        ? findings.map(f => `<tr><td class="mono">${f.rule}</td><td><span class="badge sev-${f.sev}">${f.sev}</span></td><td>L${f.line}</td><td>${f.msg}</td></tr>`).join('')
+        : `<tr><td colspan="4" style="color:var(--green);font-weight:700;">Clean! Zero AI slop anti-patterns detected.</td></tr>`;
+    }
+
+    function loadSample(kind) {
+      document.getElementById('code-in').value = kind === 'clean'
+        ? `import json\nimport requests\n\ndef fetch_user(user_id: str) -> dict:\n    resp = requests.get(f"https://api.example.com/users/{user_id}", timeout=5)\n    resp.raise_for_status()\n    return resp.json()\n`
+        : `import reqeusts\nimport pandass\n\ndef calc_a(x):\n    # increment x\n    y = x + 1\n    return y\n\ndef calc_b(x):\n    y = x + 1\n    return y\n\ndef placeholder():\n    # TODO implement later\n    pass\n\ndef run():\n    try:\n        return calc_a(1)\n    except Exception:\n        pass\n`;
+      runLint();
+    }
+
+    document.getElementById('btn-lint').addEventListener('click', runLint);
+    document.getElementById('btn-slop').addEventListener('click', () => loadSample('slop'));
+    document.getElementById('btn-clean').addEventListener('click', () => loadSample('clean'));
+    document.getElementById('code-in').addEventListener('input', runLint);
+    loadSample('slop');
+  </script>
+</body>
+</html>
