@@ -43,3 +43,27 @@ def test_cli_fail_above_returns_2(tmp_path: Path, capsys) -> None:
     assert rc == 2
     data = json.loads(capsys.readouterr().out)
     assert data["slop_score"] > 10
+
+
+def test_syntax_error_placeholder_empty_stub_and_missing_path(tmp_path: Path) -> None:
+    import pytest
+    from ai_slop_lint.linter import lint_path
+
+    broken = lint_source("def bad(:\n    pass\n", filename="broken.py")
+    assert [f.rule for f in broken] == ["SLOP000"]
+
+    sample_dir = tmp_path / "pkg"
+    sample_dir.mkdir()
+    (sample_dir / "stub.py").write_text(
+        "# TODO implement validation\ndef empty_fn():\n    pass\n",
+        encoding="utf-8",
+    )
+    rep = lint_path(sample_dir)
+    rules = {f.rule for f in rep.findings}
+    assert "SLOP004" in rules
+    assert "SLOP005" in rules
+    assert rep.files_scanned == 1
+    assert rep.slop_score > 0
+
+    with pytest.raises(FileNotFoundError):
+        lint_path(tmp_path / "does_not_exist.py")
